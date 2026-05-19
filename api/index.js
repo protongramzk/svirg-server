@@ -8,127 +8,146 @@ import { generateText } from 'ai';
 import { SYSTEM_PROMPT } from '../system_prompt.js';
 
 // ======================================================
-// FASTIFY INIT
+// APP CACHE
 // ======================================================
 
-const fastify = Fastify({
-  logger: false,
-
-  // anti payload gede
-  bodyLimit: 20 * 1024,
-
-  // timeout koneksi
-  connectionTimeout: 30000,
-});
+let app;
 
 // ======================================================
-// PLUGINS
+// BUILD APP
 // ======================================================
 
-await fastify.register(cors, {
-  origin: '*',
-});
+async function buildApp() {
 
-// rate limit global
-await fastify.register(rateLimit, {
-  max: 5,
-  timeWindow: '1 minute',
+  const fastify = Fastify({
+    logger: false,
 
-  errorResponseBuilder: () => {
-    return {
-      success: false,
-      error: 'Terlalu banyak request. Tunggu sebentar 😅',
-    };
-  },
-});
+    // anti payload gede
+    bodyLimit: 20 * 1024,
 
-// ======================================================
-// MISTRAL INIT
-// ======================================================
+    // timeout koneksi
+    connectionTimeout: 30000,
+  });
 
-const mistral = createMistral({
-  apiKey: process.env.MISTRAL_API_KEY,
-});
+  // ====================================================
+  // PLUGINS
+  // ====================================================
 
-// ======================================================
-// ROUTES
-// ======================================================
+  await fastify.register(cors, {
+    origin: '*',
+  });
 
-fastify.get('/', async () => {
-  return {
-    success: true,
-    message: 'AI Document Generator API 🚀',
-  };
-});
+  await fastify.register(rateLimit, {
+    max: 5,
+    timeWindow: '1 minute',
 
-fastify.post('/api/generate-document', async (request, reply) => {
-  try {
-    const { prompt } = request.body ?? {};
-
-    // =========================
-    // VALIDASI
-    // =========================
-
-    if (!prompt || typeof prompt !== 'string') {
-      return reply.status(400).send({
+    errorResponseBuilder: () => {
+      return {
         success: false,
-        error: 'Prompt wajib berupa string',
-      });
-    }
+        error: 'Terlalu banyak request. Tunggu sebentar 😅',
+      };
+    },
+  });
 
-    const cleanPrompt = prompt.trim();
+  // ====================================================
+  // MISTRAL
+  // ====================================================
 
-    if (cleanPrompt.length < 3) {
-      return reply.status(400).send({
-        success: false,
-        error: 'Prompt terlalu pendek',
-      });
-    }
+  const mistral = createMistral({
+    apiKey: process.env.MISTRAL_API_KEY,
+  });
 
-    if (cleanPrompt.length > 4000) {
-      return reply.status(400).send({
-        success: false,
-        error: 'Prompt terlalu panjang',
-      });
-    }
+  // ====================================================
+  // ROUTES
+  // ====================================================
 
-    // =========================
-    // GENERATE
-    // =========================
-
-    const result = await generateText({
-      model: mistral('ministral-3b-2512'),
-
-      system: SYSTEM_PROMPT,
-
-      prompt: cleanPrompt,
-
-      maxOutputTokens: 4000,
-
-      temperature: 0.7,
-    });
-
+  fastify.get('/', async () => {
     return {
       success: true,
-      data: result.text,
+      message: 'Svirg AI API 🚀',
     };
+  });
 
-  } catch (error) {
+  fastify.post('/api/generate-document', async (request, reply) => {
 
-    console.error(error);
+    try {
 
-    return reply.status(500).send({
-      success: false,
-      error: 'Internal server error',
-    });
-  }
-});
+      const { prompt } = request.body ?? {};
+
+      // ================================================
+      // VALIDASI
+      // ================================================
+
+      if (!prompt || typeof prompt !== 'string') {
+        return reply.status(400).send({
+          success: false,
+          error: 'Prompt wajib berupa string',
+        });
+      }
+
+      const cleanPrompt = prompt.trim();
+
+      if (cleanPrompt.length < 3) {
+        return reply.status(400).send({
+          success: false,
+          error: 'Prompt terlalu pendek',
+        });
+      }
+
+      if (cleanPrompt.length > 4000) {
+        return reply.status(400).send({
+          success: false,
+          error: 'Prompt terlalu panjang',
+        });
+      }
+
+      // ================================================
+      // GENERATE AI
+      // ================================================
+
+      const result = await generateText({
+        model: mistral('ministral-3b-2512'),
+
+        system: SYSTEM_PROMPT,
+
+        prompt: cleanPrompt,
+
+        maxOutputTokens: 4000,
+
+        temperature: 0.7,
+      });
+
+      return {
+        success: true,
+        data: result.text,
+      };
+
+    } catch (error) {
+
+      console.error(error);
+
+      return reply.status(500).send({
+        success: false,
+        error: 'Internal server error',
+      });
+    }
+  });
+
+  return fastify;
+}
 
 // ======================================================
-// EXPORT FOR VERCEL
+// VERCEL HANDLER
 // ======================================================
-export {fastify}
+
 export default async function handler(req, res) {
-  await fastify.ready();
-  fastify.server.emit('request', req, res);
+
+  if (!app) {
+
+    app = await buildApp();
+
+    await app.ready();
+  }
+
+  app.server.emit('request', req, res);
 }
